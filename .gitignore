@@ -1,0 +1,6 @@
+.venv/
+data/seen.json
+logs/
+outbox/
+__pycache__/
+*.pyc
