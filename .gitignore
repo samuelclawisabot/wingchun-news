@@ -4,3 +4,4 @@ logs/
 outbox/
 __pycache__/
 *.pyc
+.env

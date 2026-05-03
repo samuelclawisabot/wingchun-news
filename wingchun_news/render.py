@@ -7,9 +7,12 @@ from typing import Iterable
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
+from .scoring import top_n
 from .sources._common import Item
 
 TEMPLATE_DIR = Path(__file__).parent.parent / "templates"
+
+TOP_N = 10
 
 
 def _relative_time(dt: datetime | None, now: datetime | None = None) -> str:
@@ -58,6 +61,28 @@ def _group_by_source(items: Iterable[Item]) -> list[tuple[str, list[Item]]]:
     return ordered
 
 
+def _build_summary(items: list[Item], grouped, top_picks) -> str:
+    """One-paragraph plain-English summary of today's digest."""
+    if not items:
+        return "No new Wing Chun coverage landed in the feeds today."
+    total = len(items)
+    src_counts = [(name, len(its)) for name, its in grouped]
+    src_counts.sort(key=lambda x: x[1], reverse=True)
+    parts = [
+        f"{total} new item{'s' if total != 1 else ''} across "
+        f"{len(grouped)} source{'s' if len(grouped) != 1 else ''}."
+    ]
+    if src_counts:
+        bits = [f"{n} from {name}" for name, n in src_counts[:3]]
+        parts.append("Heaviest activity: " + ", ".join(bits) + ".")
+    if top_picks:
+        lead = top_picks[0][0]
+        parts.append(
+            f"Top pick today: \u201c{lead.title}\u201d ({lead.source})."
+        )
+    return " ".join(parts)
+
+
 def render_digest(items: list[Item], *, now: datetime | None = None) -> str:
     now = now or datetime.now(timezone.utc)
     env = Environment(
@@ -67,10 +92,14 @@ def render_digest(items: list[Item], *, now: datetime | None = None) -> str:
     env.filters["relative_time"] = _relative_time
     template = env.get_template("digest.html.j2")
     grouped = _group_by_source(items)
+    top_picks = top_n(items, n=TOP_N, now=now)
+    summary = _build_summary(items, grouped, top_picks)
     return template.render(
         items=items,
         grouped=grouped,
         total=len(items),
         generated_at=now,
         date_label=now.strftime("%A, %B %-d, %Y"),
+        top_picks=top_picks,
+        summary=summary,
     )
