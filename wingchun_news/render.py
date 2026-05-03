@@ -10,7 +10,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from .scoring import commerce_items, top_n
 from .sender import _load_dotenv
 from .sources._common import Item
-from .summarizer import generate_summary
+from .summarizer import rank_and_summarize
 
 TEMPLATE_DIR = Path(__file__).parent.parent / "templates"
 
@@ -94,26 +94,38 @@ def render_digest(items: list[Item], *, now: datetime | None = None) -> str:
     env.filters["relative_time"] = _relative_time
     template = env.get_template("digest.html.j2")
     grouped = _group_by_source(items)
-    top_picks = top_n(items, n=TOP_N, now=now)
     gear_items = commerce_items(items)
+
+    # Heuristic ranker is the fallback. Drop commerce so neither path can
+    # surface a product listing in the Top 10.
+    non_commerce = [it for it in items if it not in gear_items]
+    heuristic_top = top_n(items, n=TOP_N, now=now)  # already filters commerce
 
     # Make sure GEMINI_API_KEY is loaded from .env before calling the LLM.
     _load_dotenv(Path(__file__).resolve().parent.parent)
 
-    fallback_summary = _build_summary(items, grouped, top_picks)
-    summary_error: str | None = None
+    fallback_summary = _build_summary(
+        items, grouped, heuristic_top
+    )
     summary = fallback_summary
     summary_source = "fallback"
+    summary_error: str | None = None
 
-    if items and top_picks:
-        # Only feed the curated Top 10 to Gemini so the summary stays
-        # focused on the most useful items rather than the long tail.
-        top_items = [it for it, _ in top_picks]
-        llm_summary, err = generate_summary(top_items)
+    # top_picks is a list of (item, reason_or_empty_str)
+    top_picks: list[tuple[Item, str]] = [
+        (it, "") for it, _ in heuristic_top
+    ]
+    ranking_source = "heuristic"
+
+    if non_commerce:
+        llm_picks, llm_summary, err = rank_and_summarize(non_commerce)
+        if llm_picks:
+            top_picks = llm_picks
+            ranking_source = "gemini"
         if llm_summary:
             summary = llm_summary
             summary_source = "gemini"
-        else:
+        if err and not (llm_picks and llm_summary):
             summary_error = err
 
     return template.render(
@@ -123,6 +135,7 @@ def render_digest(items: list[Item], *, now: datetime | None = None) -> str:
         generated_at=now,
         date_label=now.strftime("%A, %B %-d, %Y"),
         top_picks=top_picks,
+        ranking_source=ranking_source,
         gear_items=gear_items,
         summary=summary,
         summary_source=summary_source,
