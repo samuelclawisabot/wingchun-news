@@ -8,7 +8,9 @@ from typing import Iterable
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from .scoring import top_n
+from .sender import _load_dotenv
 from .sources._common import Item
+from .summarizer import generate_summary
 
 TEMPLATE_DIR = Path(__file__).parent.parent / "templates"
 
@@ -93,7 +95,23 @@ def render_digest(items: list[Item], *, now: datetime | None = None) -> str:
     template = env.get_template("digest.html.j2")
     grouped = _group_by_source(items)
     top_picks = top_n(items, n=TOP_N, now=now)
-    summary = _build_summary(items, grouped, top_picks)
+
+    # Make sure GEMINI_API_KEY is loaded from .env before calling the LLM.
+    _load_dotenv(Path(__file__).resolve().parent.parent)
+
+    fallback_summary = _build_summary(items, grouped, top_picks)
+    summary_error: str | None = None
+    summary = fallback_summary
+    summary_source = "fallback"
+
+    if items:
+        llm_summary, err = generate_summary(items)
+        if llm_summary:
+            summary = llm_summary
+            summary_source = "gemini"
+        else:
+            summary_error = err
+
     return template.render(
         items=items,
         grouped=grouped,
@@ -102,4 +120,6 @@ def render_digest(items: list[Item], *, now: datetime | None = None) -> str:
         date_label=now.strftime("%A, %B %-d, %Y"),
         top_picks=top_picks,
         summary=summary,
+        summary_source=summary_source,
+        summary_error=summary_error,
     )
