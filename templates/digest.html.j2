@@ -85,6 +85,36 @@
         {% endfor %}
         {% endif %}
 
+        <!-- GEAR & SHOP -->
+        {% if gear_items %}
+        <tr>
+          <td style="padding:28px 32px 4px 32px;">
+            <div style="display:flex;align-items:center;border-bottom:2px solid #f3e8e8;padding-bottom:8px;">
+              <span style="display:inline-block;background:#92400e;color:#fff;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;padding:4px 10px;border-radius:4px;">🛒 Gear &amp; Shop</span>
+              <span style="margin-left:auto;font-size:12px;color:#9ca3af;">{{ gear_items|length }} listing{{ '' if gear_items|length == 1 else 's' }} — not ranked</span>
+            </div>
+          </td>
+        </tr>
+        {% for item in gear_items %}
+        <tr>
+          <td style="padding:10px 32px;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-left:3px solid #92400e;padding-left:14px;">
+              <tr>
+                <td>
+                  <a href="{{ item.url }}" style="color:#111827;text-decoration:none;font-size:14px;font-weight:600;line-height:1.35;">
+                    {{ item.title }}
+                  </a>
+                  <div style="margin-top:4px;font-size:12px;color:#6b7280;">
+                    {% if item.published %}<span>{{ item.published|relative_time }}</span> · {% endif %}<span style="color:#9ca3af;">{{ item.source }}</span>
+                  </div>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+
         <!-- ALL ITEMS BY SOURCE -->
         <tr>
           <td style="padding:32px 32px 0 32px;">

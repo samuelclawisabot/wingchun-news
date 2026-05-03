@@ -64,6 +64,42 @@ LISTICLE_PATTERNS = [
     r"\b\d+\s+reasons?\b",
 ]
 
+# Commerce / product listings. These are excluded from the Top 10 entirely
+# and surfaced in their own "Gear & Shop" section instead.
+COMMERCE_PATTERNS = [
+    r"\bbuy\s+(?:now|today)\b",
+    r"\bfor\s+sale\b",
+    r"\bon\s+sale\b",
+    r"\bdiscount(?:ed|s)?\b",
+    r"\b\$\s?\d",
+    r"\bUSD\b",
+    r"\bcoupon\b",
+    r"\bdeal\b",
+    r"\bpromo\b",  # 'promo' but not 'promotion' (too generic in articles)
+    r"\bshop(?:ping)?\b",
+    r"\bshipping\b",
+    r"\border\s+(?:now|online|today)\b",
+    r"\bin\s+stock\b",
+    r"\bavailable\s+(?:now|online)\b",
+    r"\bproduct\b",
+    # Common gear keywords that almost always indicate a product listing.
+    r"\btraining\s+(?:dummy|bag|pad)\b",
+    r"\bwooden\s+dummy\s+(?:for|\u2013|-)\b",
+    r"\bpunch(?:ing)?\s+bag\b",
+    r"\bsand\s+bag\b",
+    r"\bcanvas\s+bag\b",
+    r"\bspring[- ]arm\b",
+    r"\bhandmade\b.*\b(?:dummy|bag|pad)\b",
+]
+
+# Domains that are pure storefronts. Any URL on these never qualifies as a
+# 'useful' top pick.
+COMMERCE_DOMAINS = (
+    "amazon.", "ebay.", "etsy.", "alibaba.", "aliexpress.",
+    "shopify.", "walmart.", "shop.", "store.", "shopee.",
+    "everythingwingchun.com",
+)
+
 
 def _has_any(text: str, needles) -> bool:
     return any(n in text for n in needles)
@@ -71,6 +107,19 @@ def _has_any(text: str, needles) -> bool:
 
 def _count_any(text: str, needles) -> int:
     return sum(1 for n in needles if n in text)
+
+
+def is_commerce(item: Item) -> bool:
+    """True if the item looks like a product listing / gear-for-sale post."""
+    blob = f"{(item.title or '').lower()} {(item.summary or '').lower()}"
+    url = (item.url or "").lower()
+    for dom in COMMERCE_DOMAINS:
+        if dom in url:
+            return True
+    for pat in COMMERCE_PATTERNS:
+        if re.search(pat, blob):
+            return True
+    return False
 
 
 def score_item(item: Item, *, now: datetime | None = None) -> float:
@@ -145,10 +194,16 @@ def top_n(items: list[Item], n: int = 10, *,
           now: datetime | None = None) -> list[tuple[Item, float]]:
     """Return up to n items as (item, score) tuples, highest score first.
 
+    Commerce / product-listing items are excluded from this list entirely
+    (use `commerce_items()` to surface them in a separate section).
     Ties broken by most recent published date.
     """
     now = now or datetime.now(timezone.utc)
-    scored = [(it, score_item(it, now=now)) for it in items]
+    scored = [
+        (it, score_item(it, now=now))
+        for it in items
+        if not is_commerce(it)
+    ]
     scored.sort(
         key=lambda x: (
             x[1],
@@ -157,3 +212,13 @@ def top_n(items: list[Item], n: int = 10, *,
         reverse=True,
     )
     return scored[:n]
+
+
+def commerce_items(items: list[Item]) -> list[Item]:
+    """Return items that look like products/gear, sorted by published date."""
+    out = [it for it in items if is_commerce(it)]
+    out.sort(
+        key=lambda x: x.published or datetime.min.replace(tzinfo=timezone.utc),
+        reverse=True,
+    )
+    return out
